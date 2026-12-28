@@ -301,6 +301,12 @@ func TestAgentByPrefix(t *testing.T) {
 			true,
 		},
 		{
+			"minimax prefix",
+			"minimax:sess-id",
+			AgentMiniMax,
+			true,
+		},
+		{
 			"opencode prefix",
 			"opencode:sess-id",
 			AgentOpenCode,

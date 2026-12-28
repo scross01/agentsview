@@ -14,6 +14,7 @@ var fuzzMiniMax = fuzztest.Target{
 	Place:      placeMiniMaxFuzzInput,
 	Seeds: []fuzztest.Seed{
 		{File: "minimax/user_message.json", Want: "Inspect the authentication flow."},
+		{File: "minimax/tool_call.json", Want: "go test ./internal/auth/..."},
 	},
 }
 

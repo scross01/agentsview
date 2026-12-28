@@ -108,9 +108,6 @@ const (
 	miniMaxToolCallFailed    = 3
 )
 
-// The per-session timestamp queries. The producer's schema indexes both
-// tables by session, so a scoped query reads one member's rows instead of
-// scanning every row in the store.
 // miniMaxInternalSources lists the producer's row channels that carry
 // internal lifecycle events instead of transcript turns. The producer
 // writes them without a role, and the parser drops them by source so the
@@ -170,11 +167,6 @@ func scanMiniMaxSessionRow(scanner interface{ Scan(...any) error }) (miniMaxSess
 	return row, err
 }
 
-// forEachMiniMaxSessionMeta streams one meta record per session in the store.
-// Every session the producer keeps is streamed, including the ones it hides
-// or archives: both flags are producer display state, and the transcript rows
-// behind them are real work.
-
 // miniMaxTimestamp decodes the producer's epoch-millisecond timestamps. The
 // store writes milliseconds, so a seconds-based decode would land in 1970.
 func miniMaxTimestamp(ms int64) time.Time {
@@ -184,8 +176,8 @@ func miniMaxTimestamp(ms int64) time.Time {
 	return time.UnixMilli(ms).UTC()
 }
 
-// miniMaxSessionTx begins a read transaction and loads one session row on
-// that snapshot. The caller rolls back or commits the returned transaction.
+// parseMiniMaxSession parses one session on a single read transaction
+// snapshot. It returns sql.ErrNoRows when the store or session is gone.
 func parseMiniMaxSession(
 	ctx context.Context, dbPath, sessionID, machine string, stableSnapshot bool,
 ) (*parser.ParseResult, error) {
@@ -799,11 +791,7 @@ func miniMaxLatestTime(values ...time.Time) time.Time {
 	return latest
 }
 
-// miniMaxSessionFingerprint hashes the session metadata and the ordered
-// message and ledger rows the parser reads in one store transaction. A
-// result, metadata, or ledger update therefore invalidates the hash even
-// when the mtime and the row counts stay equal, and one call opens and
-// verifies the store once.
+// miniMaxTruncate trims text to a rune limit with an ellipsis suffix.
 func miniMaxTruncate(text string, maxLen int) string {
 	return stringutil.TruncateRunes(strings.TrimSpace(text), maxLen, "...")
 }

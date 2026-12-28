@@ -553,9 +553,11 @@ func (c *miniMaxFingerprintCache) remember(dbPath, sessionID, contentHash string
 }
 
 // changedSessionIDs hashes every session in one store pass and returns the
-// IDs whose content differs from the last hash seen for that store. It
-// replaces the cache with the current hashes, so a session removed from the
-// store is not reported again; reconciliation handles deletions.
+// IDs whose content differs from the last hash recorded for that store. A
+// changed session keeps its previous baseline until FingerprintHash records
+// the new content, so a watcher event whose path is not processed stays
+// reported. A session removed from the store loses its entry; reconciliation
+// handles deletions.
 func (c *miniMaxFingerprintCache) changedSessionIDs(
 	ctx context.Context, dbPath string, stableSnapshot bool,
 ) ([]string, error) {
@@ -581,18 +583,26 @@ func (c *miniMaxFingerprintCache) changedSessionIDs(
 	}
 	key := filepath.Clean(dbPath)
 	c.mu.Lock()
-	previous := c.hashes[key]
 	if c.hashes == nil {
 		c.hashes = make(map[string]map[string]string)
 	}
-	c.hashes[key] = current
-	c.mu.Unlock()
+	previous := c.hashes[key]
+	if previous == nil {
+		previous = make(map[string]string)
+		c.hashes[key] = previous
+	}
 	var changed []string
 	for sessionID, contentHash := range current {
-		if previous[sessionID] != contentHash {
+		if baseline, ok := previous[sessionID]; !ok || baseline != contentHash {
 			changed = append(changed, sessionID)
 		}
 	}
+	for sessionID := range previous {
+		if _, ok := current[sessionID]; !ok {
+			delete(previous, sessionID)
+		}
+	}
+	c.mu.Unlock()
 	sort.Strings(changed)
 	return changed, nil
 }
