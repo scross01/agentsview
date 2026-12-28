@@ -80,6 +80,7 @@ describe("agentLabel", () => {
     expect(agentLabel("qwen")).toBe("Qwen Code");
     expect(agentLabel("iflow")).toBe("iFlow");
     expect(agentLabel("freebuff-desktop")).toBe("Freebuff Desktop");
+    expect(agentLabel("minimax")).toBe("MiniMax Code");
   });
 
   it("capitalizes simple agent names", () => {

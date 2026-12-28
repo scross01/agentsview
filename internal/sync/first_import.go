@@ -157,7 +157,7 @@ func (e *Engine) forEachFirstImportDBFile(ctx context.Context, scope *rootSyncSc
 	for _, agent := range []parser.AgentType{
 		parser.AgentWarp, parser.AgentForge, parser.AgentPiebald,
 		parser.AgentZCode, parser.AgentGoose, parser.AgentCrush,
-		parser.AgentFreebuffDesktop,
+		parser.AgentFreebuffDesktop, parser.AgentMiniMax,
 	} {
 		var roots []string
 		for _, root := range e.sources().agentDirs[agent] {

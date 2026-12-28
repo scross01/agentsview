@@ -1084,6 +1084,32 @@ select session directories.
 point directly at that sessions directory, its parent data directory, or the
 database file.
 
+**MiniMax Code default directories.**
+
+- **macOS.** `~/.minimax/`
+- **Linux and Windows.** Not verified. MiniMax Code was inspected on macOS
+    only, so no other platform default is claimed.
+
+On Linux and Windows, set `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR`, or
+`agents.minimax.dirs` to point at the store. `MINIMAX_DATA_DIR` takes
+precedence over the producer's native `MAVIS_DATA_DIR`, which AgentsView
+reads as a fallback. AgentsView reads the shared SQLite store at
+`<data root>/v2/sqlite/runtime-state.sqlite`, which the MiniMax Code desktop
+app and the `mcode` CLI both write to. An `agents.minimax.dirs` entry may
+point at a data root, a `v2/sqlite` directory, or the `runtime-state.sqlite`
+file.
+
+MiniMax Code import limits:
+
+- Only the SQLite projection is imported. The producer's own JSONL transcript
+    tree beside the store is not read, so history that survives only there is
+    not recovered.
+- Sessions are not attributed to the desktop app or the `mcode` CLI: the
+    store records no discriminator between the two clients.
+- The producer writes a zero cost for every ledger row, so a recorded cost
+    appears only when the live pricing catalog can price the model. The
+    embedded fallback snapshot does not price the MiniMax M3.1 models.
+
 **Crush default directories.**
 
 - **macOS and Linux.** `~/.local/share/crush/`
@@ -1545,6 +1571,7 @@ export KIRO_SESSIONS_DIR=~/custom/kiro
 export KIRO_IDE_DIR=~/custom/kiro-ide
 export KILO_LEGACY_DIR=~/custom/kilo-legacy
 export MIMOCODE_DIR=~/custom/mimocode
+export MINIMAX_DATA_DIR=~/custom/minimax
 export MUSE_SESSIONS_DIR=~/custom/muse/sessions
 export MUSE_PERSONAL_AGENTS_DIR=~/custom/agents
 export VIBE_SESSIONS_DIR=~/custom/vibe/logs/session

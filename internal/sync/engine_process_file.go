@@ -1806,7 +1806,7 @@ func (e *Engine) processProviderFile(
 func (e *Engine) providerDBBackedWorkerSourceFresh(ctx context.Context, agent parser.AgentType, source parser.SourceRef, fingerprint parser.SourceFingerprint) bool {
 	switch agent {
 	case parser.AgentWarp, parser.AgentForge, parser.AgentPiebald, parser.AgentZCode, parser.AgentGoose, parser.AgentCrush,
-		parser.AgentFreebuffDesktop:
+		parser.AgentFreebuffDesktop, parser.AgentMiniMax:
 		return e.providerDBBackedSourceFresh(ctx, agent, source, fingerprint)
 	default:
 		return false

@@ -400,6 +400,7 @@ local Amp thread JSON files.
 | Kiro CLI              | `~/.kiro/sessions/cli/`, `~/.local/share/kiro-cli/`                                                                                                                                                                                                  |
 | Kiro IDE              | `~/Library/Application Support/Kiro/` (macOS)                                                                                                                                                                                                        |
 | MiMoCode              | `~/.local/share/mimocode/`                                                                                                                                                                                                                           |
+| MiniMax Code          | `~/.minimax/` (macOS; `v2/sqlite/runtime-state.sqlite`; the Desktop app and the `mcode` CLI share one store)                                                                                                                                         |
 | Mistral Vibe          | `~/.vibe/logs/session/`                                                                                                                                                                                                                              |
 | Muse Code             | `~/.local/share/muse/sessions/` (`$XDG_DATA_HOME/muse/sessions/` when `XDG_DATA_HOME` is set)                                                                                                                                                        |
 | Muse Personal         | `~/agents/agent-<uuid>/sessions/` on your Muse's hosted machine                                                                                                                                                                                      |
@@ -465,6 +466,14 @@ Tool results are retained only for each thread's recent window, so older tool
 calls can appear without output. Set `FREEBUFF_DESKTOP_DIR` or
 `agents.freebuff-desktop.dirs` to the projects directory, one project directory,
 or a `desktop-v2.db` file.
+
+On macOS, MiniMax Code sessions are read from the shared SQLite store at
+`~/.minimax/v2/sqlite/runtime-state.sqlite`, which the Desktop app and the
+`mcode` CLI both write to, including transcript content, thinking, tool calls
+and results, session relationships, models, and per-turn token usage. On other
+platforms, or for another data root, set `MINIMAX_DATA_DIR` or `MAVIS_DATA_DIR`
+to the data root, or `agents.minimax.dirs` to one or more data roots,
+`v2/sqlite` directories, or `runtime-state.sqlite` files.
 
 Cline support covers the CLI, not the VS Code extension. Augure Code is tracked
 separately from Codex and resumes through the Augure CLI; its proprietary models

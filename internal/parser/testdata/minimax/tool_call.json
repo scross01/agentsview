@@ -1,0 +1,12 @@
+{
+  "msg_type": 2,
+  "tool_calls": [
+    {
+      "tool_name": "bash",
+      "tool_call_id": "call-1",
+      "tool_call_status": 2,
+      "tool_call_args": "{\"command\":\"go test ./internal/auth/...\"}",
+      "tool_call_result_data": "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"details\":{\"status\":\"succeeded\"}}"
+    }
+  ]
+}

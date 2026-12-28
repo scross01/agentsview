@@ -43,6 +43,7 @@ import (
 	"go.kenn.io/agentsview/internal/parser/kilolegacy"
 	"go.kenn.io/agentsview/internal/parser/kimi"
 	"go.kenn.io/agentsview/internal/parser/kiro"
+	"go.kenn.io/agentsview/internal/parser/minimax"
 	"go.kenn.io/agentsview/internal/parser/muse"
 	"go.kenn.io/agentsview/internal/parser/omnigent"
 	"go.kenn.io/agentsview/internal/parser/openclaude"
@@ -124,6 +125,8 @@ func providerFactoryForDef(def parser.AgentDef) parser.ProviderFactory {
 		return crush.NewProviderFactory(def)
 	case parser.AgentFreebuffDesktop:
 		return freebuff.NewProviderFactory(def)
+	case parser.AgentMiniMax:
+		return minimax.NewProviderFactory(def)
 	case parser.AgentCodex:
 		return codex.NewProviderFactory(def)
 	case parser.AgentTraeX:

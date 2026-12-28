@@ -45,6 +45,9 @@ type SqliteChangeTracker struct {
 	Agent  parser.AgentType
 	Open   func(context.Context, string, bool) (*sql.DB, error)
 	Schema func(context.Context, *sql.DB) (int, []SqliteCursorTable, error)
+	// InPlaceChanges returns sessions whose stored content changed without a
+	// new cursor row. Nil keeps insert-only cursor behavior.
+	InPlaceChanges func(context.Context, string, bool) ([]string, error)
 
 	mu      sync.Mutex
 	entries map[string]*sqliteTrackedDatabaseEntry
@@ -121,6 +124,7 @@ func (t *SqliteChangeTracker) changedSessionIDs(
 		return nil, true, current, nil
 	}
 	seen := make(map[string]struct{})
+	complete := true
 	for i, table := range current.tables {
 		previous := entry.state.cursors[i]
 		valid, err := t.cursorStillValid(ctx, db, table, previous, current.cursors[i])
@@ -128,10 +132,22 @@ func (t *SqliteChangeTracker) changedSessionIDs(
 			return nil, false, sqliteTrackedDatabase{}, err
 		}
 		if !valid {
+			complete = false
 			continue
 		}
 		if err := t.listChangedSessionIDs(ctx, db, table, previous.id, seen); err != nil {
 			return nil, false, sqliteTrackedDatabase{}, err
+		}
+	}
+	if t.InPlaceChanges != nil && (!complete || len(seen) == 0) {
+		edited, err := t.InPlaceChanges(ctx, dbPath, stableSnapshot)
+		if err != nil {
+			return nil, false, sqliteTrackedDatabase{}, err
+		}
+		for _, id := range edited {
+			if id = strings.TrimSpace(id); id != "" {
+				seen[id] = struct{}{}
+			}
 		}
 	}
 	entry.state, entry.known = current, true

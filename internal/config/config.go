@@ -3145,6 +3145,15 @@ func (c *Config) loadEnv() {
 					continue
 				}
 			}
+			if def.Type == parser.AgentMiniMax {
+				v = strings.TrimSpace(v)
+				if v == "" {
+					v = strings.TrimSpace(c.env.Get(def.NativeEnvVar))
+				}
+				if v == "" {
+					continue
+				}
+			}
 			c.AgentDirs[def.Type] = []string{v}
 			c.agentDirSource[def.Type] = dirEnv
 			c.envAgentDirs[def.Type] = []string{v}

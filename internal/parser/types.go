@@ -110,6 +110,8 @@ const AgentCodexCloud AgentType = "codex-cloud"
 
 const AgentFreebuffDesktop AgentType = "freebuff-desktop"
 
+const AgentMiniMax AgentType = "minimax"
+
 // HasConversationContext reports whether consecutive assistant context-token
 // measurements belong to one growing conversation transcript. Direct API
 // sessions log independent stateless calls in one stream, so prompt-size drops
@@ -1332,6 +1334,26 @@ var Registry = []AgentDef{
 		IDPrefix:          "freebuff-desktop:",
 		FileBased:         false,
 		PeriodicReconcile: true,
+	},
+	{
+		// MiniMax Code keeps one WAL-mode SQLite store at
+		// <data root>/v2/sqlite/runtime-state.sqlite. The producer owns the
+		// v2/sqlite suffix; the root also holds profile and credential files,
+		// so remote sync excludes the whole root.
+		Type:               AgentMiniMax,
+		DisplayName:        "MiniMax Code",
+		EnvVar:             "MINIMAX_DATA_DIR",
+		NativeEnvVar:       "MAVIS_DATA_DIR",
+		ConfigKey:          "minimax_dirs",
+		DefaultDirs:        minimaxDefaultDirs(),
+		IDPrefix:           "minimax:",
+		RootDBFile:         MiniMaxDBName,
+		FileBased:          false,
+		PeriodicReconcile:  true,
+		RemoteSyncExcluded: true,
+		Usage: UsageCapabilities{
+			NoPerMessageTokenData: true,
+		},
 	},
 	{
 		// Charm Crush keeps one SQLite store per project at

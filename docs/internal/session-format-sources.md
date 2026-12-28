@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-27
+last_edited: 2026-12-28
 ---
 
 # Session Format Source Inventory
@@ -3542,16 +3542,15 @@ not persist the approval instant.
 
 V2 change detection includes projection timestamps, row counts, and ordered
 `id/seq/time_updated` identities. Earlier previews add these to the v1 composite
-described below; current beta databases combine them with the session
-timestamp and project folder. Per-session queries use the producer's
-`session_id` indexes. Watermark-only discovery reads only session rows.
-Child edits and folder changes that leave the session timestamp unchanged
-wait for the complete check described below.
-`cmd/perfsim` accepts `--source-format opencode-v2` to exercise projection
-inserts, finalization, child-only updates, archive parsing, and usage queries.
-This simulator models the persisted projector output; it does not implement
-OpenCode's event engine. Data version 104 makes existing imports and skipped
-sources eligible for parsing again without requiring a producer write.
+described below; current beta databases combine them with the session timestamp
+and project folder. Per-session queries use the producer's `session_id` indexes.
+Watermark-only discovery reads only session rows. Child edits and folder changes
+that leave the session timestamp unchanged wait for the complete check described
+below. `cmd/perfsim` accepts `--source-format opencode-v2` to exercise
+projection inserts, finalization, child-only updates, archive parsing, and usage
+queries. This simulator models the persisted projector output; it does not
+implement OpenCode's event engine. Data version 104 makes existing imports and
+skipped sources eligible for parsing again without requiring a producer write.
 
 **Performance fixture check (2026-09-04):** Rechecked the pinned commit's
 [session tables](https://github.com/anomalyco/opencode/blob/67caf894e0843ee370e72839e8265e483233479b/packages/core/src/session/sql.ts),
@@ -3690,8 +3689,8 @@ preservation of archived messages for OpenCode, Kilo, MiMoCode, and Icodemate.
   physical `opencode.db`, so the container's own size and mtime move whenever
   any single session is written and cannot discriminate between sessions.
   Agentsview instead builds a per-session composite from
-  `session.time_updated`, `MAX(message.time_updated)`,
-  and `MAX(part.time_updated)` (`openCodeCompositeMtimeExpr`), and omits the
+  `session.time_updated`, `MAX(message.time_updated)`, and
+  `MAX(part.time_updated)` (`openCodeCompositeMtimeExpr`), and omits the
   container size from the per-session fingerprint. Verified 2026-07-27 against
   an isolated clone of a production container (13.5 GB, 5,981 sessions, 104k
   messages, 508k parts): 432,779 of 508,400 parts (86%) carry
@@ -3702,27 +3701,25 @@ preservation of archived messages for OpenCode, Kilo, MiMoCode, and Icodemate.
   on launch, even when the folder stays the same. AgentsView hashes
   `project.worktree` in each session's digest instead. If only the folder
   changes, sessions can keep the old project name until the daily audit.
-  Restarting the daemon or syncing manually picks up the change if at
-  least five minutes have passed since the last complete check. OpenCode
-  has no 15-minute reconciliation pass. The child scans cost ~0.6s warm on
-  that container because `part.data` lives in SQLite overflow pages, so
-  scanning `(session_id, time_updated)` does not read
-  transcript bytes. A deletion can leave the
-  maximum unchanged, so the digest also includes child counts and ordered
-  pairs of IDs and update times. Freshness requires a matching digest
-  (`FingerprintHashRequiredForFreshness`). An in-place edit that preserves
-  the row ID and update time can go undetected. Containers without the
-  child `time_updated` columns (older OpenCode, Kilo, MiMoCode, ICodeMate)
-  fall back to the session-only mtime plus the container size and emit an
-  empty digest, preserving prior behavior. Watcher events do not pay the child
-  scan at all: changed-path classification lists sessions through a bounded
-  session-row watermark (`session.time_updated`,
-  `ForEachOpenCodeSessionWatermarkMeta`, ordered by session id), compares it
-  per session and like-for-like against the stored session metadata
-  watermark recovered from the persisted child digest
-  (`OpenCodeChildDigestMetadataWatermarkNS`; rows without a parseable digest
-  fall back to the stored composite), merged in ascending virtual-path order
-  against a paged stored-freshness cursor
+  Restarting the daemon or syncing manually picks up the change if at least
+  five minutes have passed since the last complete check. OpenCode has no
+  15-minute reconciliation pass. The child scans cost ~0.6s warm on that
+  container because `part.data` lives in SQLite overflow pages, so scanning
+  `(session_id, time_updated)` does not read transcript bytes. A deletion can
+  leave the maximum unchanged, so the digest also includes child counts and
+  ordered pairs of IDs and update times. Freshness requires a matching digest
+  (`FingerprintHashRequiredForFreshness`). An in-place edit that preserves the
+  row ID and update time can go undetected. Containers without the child
+  `time_updated` columns (older OpenCode, Kilo, MiMoCode, ICodeMate) fall back
+  to the session-only mtime plus the container size and emit an empty digest,
+  preserving prior behavior. Watcher events do not pay the child scan at all:
+  changed-path classification lists sessions through a bounded session-row
+  watermark (`session.time_updated`, `ForEachOpenCodeSessionWatermarkMeta`,
+  ordered by session id), compares it per session and like-for-like against
+  the stored session metadata watermark recovered from the persisted child
+  digest (`OpenCodeChildDigestMetadataWatermarkNS`; rows without a parseable
+  digest fall back to the stored composite), merged in ascending virtual-path
+  order against a paged stored-freshness cursor
   (`ListVirtualContainerMemberFreshnessPage` through
   `storedMemberFreshnessPager` and `changedWatermarkSources`), and drops
   covered sessions during the stream — only the changed batch is ever
@@ -3734,10 +3731,9 @@ preservation of archived messages for OpenCode, Kilo, MiMoCode, and Icodemate.
   the per-file gates. The comparison must be like-for-like: the stored
   composite can be dominated by a newer child timestamp, and comparing the
   session-row watermark against it would hide a metadata update (title,
-  directory) whose stamp lands below that child maximum. A
-  session row that advances past its own stored metadata watermark
-  is always a candidate, wherever other sessions' watermarks or its own child
-  timestamps sit.
+  directory) whose stamp lands below that child maximum. A session row that
+  advances past its own stored metadata watermark is always a candidate,
+  wherever other sessions' watermarks or its own child timestamps sit.
 
     Workers restore prior SQLite state and the original verification time from
     durable sync metadata. Native identity and counter rollback checks reject
@@ -3762,16 +3758,16 @@ preservation of archived messages for OpenCode, Kilo, MiMoCode, and Icodemate.
     (`sqliteContainerPassCaptureValid`) — a container that changes between
     listing and the recapture check resolves full per-session digests instead,
     so a concurrent child-only write cannot hide beneath an unchanged metadata
-    watermark. A complete check bypasses the container skip and compares
-    every session's digest, catching child edits and folder changes that
-    left the session row untouched.
-    Platforms without stable file identity always use full verification.
-    Actively watched sessions also poll the per-session composite for edits.
-    Per-event work is bounded by the changed batch plus one O(session-count)
-    scan of small fixed-width rows (the session table and the paged
-    stored-member reads); that floor is irreducible without a watermark index,
-    which OpenCode's schema does not have and which is not agentsview's to add —
-    but only the changed batch and one stored page are ever held in memory.
+    watermark. A complete check bypasses the container skip and compares every
+    session's digest, catching child edits and folder changes that left the
+    session row untouched. Platforms without stable file identity always use full
+    verification. Actively watched sessions also poll the per-session composite
+    for edits. Per-event work is bounded by the changed batch plus one
+    O(session-count) scan of small fixed-width rows (the session table and the
+    paged stored-member reads); that floor is irreducible without a watermark
+    index, which OpenCode's schema does not have and which is not agentsview's
+    to add — but only the changed batch and one stored page are ever held in
+    memory.
 
 - **Archive message identity:** Reverified 2026-09-05 against `message-v2.ts` at
   the pinned revision: hydrated messages expose the persisted message row ID
@@ -8692,6 +8688,104 @@ schemas keep their existing ordering behavior.
   authorize a complete discovery or replacement. An unfinished header also
   defers parsing and makes discovery nonauthoritative until the rewrite
   completes.
+
+## MiniMax Code (`minimax`)
+
+- **Format:** One WAL-mode SQLite store at
+  `<data root>/v2/sqlite/runtime-state.sqlite` holds the local runtime state
+  of the MiniMax Code Desktop app and the `mcode` CLI.
+  `local_runtime_sessions` carries one row per conversation: `session_id`,
+  `title`, `workspace_dir`, `is_default_workspace`, `parent_session_id`,
+  `created_at_ms`, `updated_at_ms`, `visibility`, `archived`,
+  `extra_data_json`. The parser reads only the columns it uses, so the session
+  and usage tables may carry producer columns it ignores, such as
+  `history_relative_dir`, `status`, `error_code`, and `error_message`.
+  `local_runtime_message_rows` carries one row per message: `id`,
+  `session_id`, `msg_id`, `role`, `turn_id`, `created_at_ms`, `data_json`, and
+  `source`. `data_json` holds `msg_type`, `msg_content`, optional
+  `thinking_content`, and a `tool_calls` array whose entries carry
+  `tool_name`, `tool_call_id`, `tool_call_status`, a JSON-string
+  `tool_call_args`, and a separate JSON-string `tool_call_result_data` with
+  `content` blocks and a free-form `details` object. `local_runtime_token_usage`
+  carries the per-turn token ledger: `turn_id`, `model`, `ts`,
+  `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`,
+  `cache_write_tokens`, and `cost_usd`. The `created_at_ms`, `updated_at_ms`,
+  and `ts` columns are epoch milliseconds, the unit every observed timestamp
+  uses. The `role` column decides user versus assistant; `msg_type` does not,
+  because the producer writes `msg_type` 1 for both. A row without a role is an
+  internal lifecycle event, and a row whose `data_json` carries
+  `kind: "compaction"` is a compact boundary. The `source` column names the
+  producer's row channel; the observed `subagent-lifecycle` channel carries
+  internal lifecycle events only, so the provider drops those rows by source.
+  The producer also keeps a JSONL session tree at
+  `<data root>/v2/sessions/<YYYY>/<MM>/<DD>/<time>-session_<id>/` with
+  `manifest.json` and `messages.jsonl`. Only the SQLite projection is
+  imported: the two disagree for compacted sessions, where the SQLite rows
+  omit history that only the JSONL tree keeps, and compacted-history recovery
+  is out of scope.
+
+- **Evidence:** `no-public-source`.
+
+- **Upstream:** MiniMax Code Desktop 3.1.24 and the npm package
+  `@minimax-ai/code` 0.9.2 were checked 2026-12-25. The CLI bundle is
+  minified, and no public repository or format documentation for the local
+  runtime store was found; the recorded searches were "MiniMax Code session
+  format", "MiniMax Code persistence", and "MiniMax Code token usage cost",
+  plus repository searches for `runtime-state.sqlite` and
+  `local_runtime_message_rows`. The store's own schema was read read-only from
+  one local installation on 2026-12-25. The store has no format marker, so the
+  producer's tables and the columns the parser reads identify it; migration
+  bookkeeping tables are not format markers. The recorded session rows carry
+  only `status = 'idle'` with null `error_code` and `error_message` values. No
+  failure status value was observed, so the parser does not derive a termination
+  status from those columns.
+
+- **Usage and cost:** The ledger is the only usage source. Each row is a
+  per-turn event, so Agentsview emits it as a `minimax-ledger` usage event and
+  never derives a second total from the message rows. Message rows also carry
+  a `context_usage_telemetry` object in `data_json` with the unqualified model
+  name, `turnId`, and local and provider token estimates. Those values
+  describe context occupancy, not billed tokens: the ledger stays the only
+  usage source, per-message token usage stays unsupported, and no telemetry
+  token count becomes a total or an event. `input_tokens`, `output_tokens`,
+  `reasoning_tokens`, `cache_read_tokens`, and `cache_write_tokens` are
+  separate components: the producer's own `totalTokens` is their sum, so the
+  cached prefix is not subtracted from the input count. Every observed
+  `cost_usd` is 0, which the producer treats as not reported; Agentsview
+  leaves the cost unset so the pricing catalog prices the row, while a positive
+  `cost_usd` is recorded verbatim with source `minimax-ledger`. The ledger
+  names the model with its provider prefix (`minimax/MiniMax-M3.1-Flash`),
+  while message telemetry names the same model without one, so the two are
+  compared after canonicalization and the qualified form is kept. A model no
+  catalog prices, such as `MiniMax-M3.1-Flash-Preview`, keeps its tokens and
+  its verbatim name.
+
+- **Agentsview:** `internal/parser/minimax/minimax.go` holds the transcript,
+  tool, model, usage mapping, and schema definition;
+  `internal/parser/minimax/provider.go` holds the factory, store verification,
+  discovery, cursor schema, and fingerprint. The provider reads each
+  per-session content fingerprint in one store transaction and uses bounded
+  SQLite row cursors for watcher events. When an event adds no row, or
+  invalidates a cursor, it hashes every session in one store pass and passes
+  only the sessions whose content changed to the fingerprint gate, so in-place
+  edits such as a completed tool result, a title change, or a late cost are
+  found without listing every archived session; periodic full reconciliation
+  covers row deletes. Discovery, metadata, parse, and fingerprint all report
+  the session row's own `created_at_ms` and `updated_at_ms` mtime; message and
+  ledger rows stay in the content hash. The store's `v2/sqlite` suffix belongs
+  to the producer, so a configured data root, a `v2/sqlite` directory, and the
+  database file itself all resolve to the same store. Sessions the producer
+  hides or archives are still imported: both flags are producer display state,
+  and the transcript rows behind them are real work. The default workspace the
+  producer generates is not a user project, so only a non-default
+  `workspace_dir` yields a project name. The producer's data root holds
+  credential and profile files beside the transcripts; `RemoteSyncExcluded`
+  keeps those roots out of remote sync artifacts. The provider classifies
+  MiniMax's own tool names itself instead of adding them to the shared
+  taxonomy table, because `ExitPlanMode` and `tool_search` are also Claude
+  Code and Codex tools, and mapping them for MiniMax would reclassify those
+  agents' calls. The store's timestamps are decoded as epoch milliseconds, the
+  only unit the producer writes.
 
 [evener-source-1]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/transcript/transcript.go
 [evener-source-2]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/schema/turn.go

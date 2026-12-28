@@ -3573,3 +3573,88 @@ func TestResolveDirs_QwenPawDefaults(t *testing.T) {
 		assert.Equal(t, []string{filepath.Join(home, folder, "workspaces")}, cfg.ResolveDirs(def.Type))
 	}
 }
+
+func TestLoadEnv_MiniMaxDefaultRoot(t *testing.T) {
+	home := canonicalTempDir(t)
+	setTestHome(t, home)
+	t.Setenv("MINIMAX_DATA_DIR", "")
+	t.Setenv("MAVIS_DATA_DIR", "")
+
+	cfg, err := Default()
+	require.NoError(t, err)
+	cfg.loadEnv()
+
+	if runtime.GOOS != "darwin" {
+		assert.Empty(t, cfg.ResolveDirs(parser.AgentMiniMax),
+			"the default root is claimed for macOS only")
+		assert.False(t, cfg.IsUserConfigured(parser.AgentMiniMax),
+			"an empty default is not a user override")
+		return
+	}
+	assert.Equal(t, []string{filepath.Join(home, ".minimax")},
+		cfg.ResolveDirs(parser.AgentMiniMax),
+		"the default root is the producer's own data directory")
+	assert.False(t, cfg.IsUserConfigured(parser.AgentMiniMax),
+		"a default root is not a user override")
+}
+
+func TestLoadEnv_MiniMaxDataDirOverridesDefault(t *testing.T) {
+	home := canonicalTempDir(t)
+	setTestHome(t, home)
+	root := filepath.Join(canonicalTempDir(t), "minimax-data")
+	t.Setenv("MINIMAX_DATA_DIR", root)
+	t.Setenv("MAVIS_DATA_DIR", filepath.Join(canonicalTempDir(t), "minimax-native"))
+
+	cfg, err := Default()
+	require.NoError(t, err)
+	cfg.loadEnv()
+
+	assert.Equal(t, []string{root}, cfg.ResolveDirs(parser.AgentMiniMax),
+		"MINIMAX_DATA_DIR wins over MAVIS_DATA_DIR")
+	assert.True(t, cfg.IsUserConfigured(parser.AgentMiniMax))
+}
+
+func TestLoadEnv_MiniMaxNativeDataDirFallback(t *testing.T) {
+	home := canonicalTempDir(t)
+	setTestHome(t, home)
+	root := filepath.Join(canonicalTempDir(t), "minimax-native")
+	t.Setenv("MINIMAX_DATA_DIR", "")
+	t.Setenv("MAVIS_DATA_DIR", root)
+
+	cfg, err := Default()
+	require.NoError(t, err)
+	cfg.loadEnv()
+
+	assert.Equal(t, []string{root}, cfg.ResolveDirs(parser.AgentMiniMax),
+		"MAVIS_DATA_DIR applies when MINIMAX_DATA_DIR is unset")
+}
+
+func TestLoadEnv_WhitespaceMiniMaxDataDirKeepsDefault(t *testing.T) {
+	home := canonicalTempDir(t)
+	setTestHome(t, home)
+	t.Setenv("MINIMAX_DATA_DIR", "   ")
+	t.Setenv("MAVIS_DATA_DIR", "")
+
+	cfg, err := Default()
+	require.NoError(t, err)
+	defaults := cfg.ResolveDirs(parser.AgentMiniMax)
+	cfg.loadEnv()
+
+	assert.Equal(t, defaults, cfg.ResolveDirs(parser.AgentMiniMax),
+		"a blank MINIMAX_DATA_DIR must not replace the default MiniMax directories")
+}
+
+func TestLoad_MiniMaxAgentDirs(t *testing.T) {
+	root := filepath.Join(canonicalTempDir(t), "minimax-profile")
+
+	cfg := loadMinimalWithConfig(t, map[string]any{
+		"agents": map[string]any{
+			"minimax": map[string]any{
+				"dirs": []string{root},
+			},
+		},
+	})
+
+	assert.Equal(t, []string{root}, cfg.ResolveDirs(parser.AgentMiniMax))
+	assert.True(t, cfg.IsUserConfigured(parser.AgentMiniMax))
+}

@@ -228,7 +228,7 @@ func (e *Engine) shouldSkipProviderSource(ctx context.Context,
 func providerSourceSupportsPersistedFreshness(agent parser.AgentType) bool {
 	switch agent {
 	case parser.AgentForge, parser.AgentGoose, parser.AgentWarp, parser.AgentZCode,
-		parser.AgentCrush:
+		parser.AgentCrush, parser.AgentMiniMax:
 		return true
 	default:
 		return false
@@ -287,6 +287,16 @@ func (e *Engine) shouldCacheSkip(
 		}
 		if _, _, ok := parser.ParseVirtualSourcePathForBase(
 			file.Path, parser.GooseDBName,
+		); ok {
+			return false
+		}
+	}
+	if file.Agent == parser.AgentMiniMax {
+		if filepath.Base(file.Path) == parser.MiniMaxDBName {
+			return false
+		}
+		if _, _, ok := parser.ParseVirtualSourcePathForBase(
+			file.Path, parser.MiniMaxDBName,
 		); ok {
 			return false
 		}

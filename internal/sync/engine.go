@@ -2758,6 +2758,8 @@ func providerDeletedPhysicalSQLiteSource(
 		return filepath.Base(path) == zcode.ZCodeDBName
 	case parser.AgentGoose:
 		return filepath.Base(path) == parser.GooseDBName
+	case parser.AgentMiniMax:
+		return filepath.Base(path) == parser.MiniMaxDBName
 	case parser.AgentShelley:
 		return filepath.Base(path) == shelleyDBFile
 	default:
@@ -7506,6 +7508,15 @@ func (e *Engine) syncAllLocked(
 		if e.syncProviderDBBackedAgent(
 			ctx, parser.AgentFreebuffDesktop, "freebuff desktop",
 			writeMode, verbose, scope, &stats, advanceDBProgress, scopedDB[parser.AgentFreebuffDesktop],
+		) {
+			stats.Aborted = true
+			return stats
+		}
+	}
+	if scope.includesAny(e.sources().agentDirs[parser.AgentMiniMax]) {
+		if e.syncProviderDBBackedAgent(
+			ctx, parser.AgentMiniMax, "minimax",
+			writeMode, verbose, scope, &stats, advanceDBProgress, scopedDB[parser.AgentMiniMax],
 		) {
 			stats.Aborted = true
 			return stats
