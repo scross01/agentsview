@@ -135,7 +135,7 @@ func TestSyncMiniMaxRepeatedSyncKeepsCountsStable(t *testing.T) {
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
 
 	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Skipped: 1})
+	runSyncAndAssert(t, engine, sync.SyncStats{})
 
 	messages, err := database.GetMessages(t.Context(), "minimax:sess-001", 0, 100, true)
 	require.NoError(t, err)

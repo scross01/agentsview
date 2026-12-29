@@ -174,7 +174,7 @@ func processFileUsesProvider(agent parser.AgentType) bool {
 	switch agent {
 	case parser.AgentForge, parser.AgentGoose, parser.AgentPiebald,
 		parser.AgentWarp, parser.AgentZCode, parser.AgentCrush,
-		parser.AgentFreebuffDesktop:
+		parser.AgentFreebuffDesktop, parser.AgentMiniMax:
 		return true
 	default:
 		return false

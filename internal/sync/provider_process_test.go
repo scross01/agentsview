@@ -1037,6 +1037,7 @@ func TestProcessFileUsesProviderDBBackedFamily(t *testing.T) {
 		parser.AgentCrush,
 		parser.AgentForge,
 		parser.AgentGoose,
+		parser.AgentMiniMax,
 		parser.AgentPiebald,
 		parser.AgentWarp,
 		parser.AgentZCode,

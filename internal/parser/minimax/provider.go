@@ -85,9 +85,11 @@ func miniMaxCapabilities() parser.Capabilities {
 			SessionName:          parser.CapabilitySupported,
 			Cwd:                  parser.CapabilitySupported,
 			Relationships:        parser.CapabilitySupported,
+			Subagents:            parser.CapabilitySupported,
 			Thinking:             parser.CapabilitySupported,
 			ToolCalls:            parser.CapabilitySupported,
 			ToolResults:          parser.CapabilitySupported,
+			ToolResultEvents:     parser.CapabilitySupported,
 			AggregateUsageEvents: parser.CapabilitySupported,
 			Model:                parser.CapabilitySupported,
 		},
@@ -528,10 +530,10 @@ func miniMaxCostString(cost sql.NullFloat64) string {
 }
 
 // miniMaxFingerprintCache keeps the last content hash of every session in
-// each store. A watcher event that adds no row compares every session's
-// current hash against this map and names only the sessions whose content
-// changed, so an in-place edit reaches the fingerprint gate without listing
-// every archived session.
+// each store. Every warm watcher event compares every session's current hash
+// against this map and names only the sessions whose content changed, so an
+// in-place edit reaches the fingerprint gate without listing every archived
+// session.
 type miniMaxFingerprintCache struct {
 	mu     sync.Mutex
 	hashes map[string]map[string]string

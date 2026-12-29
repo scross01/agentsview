@@ -7446,10 +7446,10 @@ func (e *Engine) syncAllLocked(
 	// through the provider facade in the file-sync phase above, so no
 	// dedicated DB-backed sync pass is needed here.
 
-	// Sync Warp, Forge, Piebald, ZCode, Goose, and Crush sessions. These are
-	// provider-authoritative DB-backed providers: a shared SQLite DB hosts every
-	// session, so the provider facade enumerates sources and parses only the
-	// changed ones.
+	// Sync Warp, Forge, Piebald, ZCode, Goose, Crush, Freebuff Desktop, and
+	// MiniMax sessions. These are provider-authoritative DB-backed providers: a
+	// shared SQLite DB hosts every session, so the provider facade enumerates
+	// sources and parses only the changed ones.
 	if scope.includesAny(e.sources().agentDirs[parser.AgentWarp]) {
 		if e.syncProviderDBBackedAgent(
 			ctx, parser.AgentWarp, "warp",
@@ -8704,7 +8704,8 @@ func (e *Engine) providerDBBackedSourceFresh(ctx context.Context,
 }
 
 // syncProviderDBBackedAgent runs the full-sync phase for a provider-authoritative
-// DB-backed agent (Crush, Forge, Goose, Piebald, Warp, ZCode). It mirrors
+// DB-backed agent (Crush, Forge, Freebuff Desktop, Goose, MiniMax, Piebald,
+// Warp, ZCode). It mirrors
 // syncOpenCodeFormatAgent:
 // only changed sessions are parsed (so the second sync of unchanged data is a
 // no-op), and the per-session write semantics match the legacy DB sync.
