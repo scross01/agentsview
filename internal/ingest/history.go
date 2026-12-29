@@ -174,6 +174,8 @@ func ReconcileProviderHistory(
 	}
 
 	switch agent {
+	case parser.AgentMiniMax:
+		return reconcileMiniMaxHistory(ctx, result, *prior, options)
 	case parser.AgentForge, parser.AgentDeepSeekTUI:
 		return reconcileCompactionHistory(ctx, agent, candidate, *prior, options, result)
 	case parser.AgentOpenClaw:

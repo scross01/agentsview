@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/config"
@@ -28,6 +29,7 @@ func TestCompactedArchiveKeepsEveryTextAndToken(t *testing.T) {
 		{"Forge", parser.AgentForge, config.ArchiveContentFull, false},
 		{"Forge usage", parser.AgentForge, config.ArchiveContentUsage, false},
 		{"Forge usage to full", parser.AgentForge, config.ArchiveContentUsage, true},
+		{"MiniMax", parser.AgentMiniMax, config.ArchiveContentFull, false},
 		{"CodeWhale", parser.AgentDeepSeekTUI, config.ArchiveContentFull, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,7 +53,7 @@ func TestCompactedArchiveKeepsEveryTextAndToken(t *testing.T) {
 							answer = "Done."
 						}
 						output := 1 + random.IntN(50)
-						if tc.agent == parser.AgentDeepSeekTUI {
+						if tc.agent != parser.AgentForge {
 							output = 0
 						}
 						spent += output
@@ -60,10 +62,22 @@ func TestCompactedArchiveKeepsEveryTextAndToken(t *testing.T) {
 							reply.HasThinking, reply.ThinkingText = true, fmt.Sprintf("reasoning %d.", step)
 						}
 						source = append(source, compactionRow("user", prompt, 0), reply)
+						if tc.agent == parser.AgentMiniMax {
+							turn := source[len(source)-2:]
+							for i := range turn {
+								turn[i].SourceUUID = fmt.Sprintf("%d-%s", step, turn[i].Role)
+								turn[i].Timestamp = time.Unix(int64(step*2+i), 0).UTC().Format(time.RFC3339)
+							}
+						}
 					case n < 7: // A compaction.
 						summaries++
 						text := fmt.Sprintf("summary %d", summaries)
-						if tc.agent == parser.AgentForge {
+						if tc.agent == parser.AgentMiniMax {
+							marker := compactionSummary("", 0)
+							marker.SourceUUID = text
+							marker.Timestamp = time.Unix(int64(step*2), 0).UTC().Format(time.RFC3339)
+							source = append(source[random.IntN(len(source)+1):], marker)
+						} else if tc.agent == parser.AgentForge {
 							if random.IntN(6) == 0 {
 								text = "summary 1"
 							}
@@ -102,7 +116,7 @@ func TestCompactedArchiveKeepsEveryTextAndToken(t *testing.T) {
 							}
 						}
 						for _, m := range archive {
-							require.False(t, m.IsCompactBoundary && m.Content == "", "seed %d step %d: blank summary", seed, step)
+							require.False(t, tc.agent != parser.AgentMiniMax && m.IsCompactBoundary && m.Content == "", "seed %d step %d: blank summary", seed, step)
 						}
 						for text := range seen {
 							// CodeWhale can cut the end off a prompt that it keeps.

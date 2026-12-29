@@ -1,9 +1,0 @@
-{
-  "version": 288,
-  "digest": "96574b2b68f03cdf2bc81eab81123b1b26ab2f0d40c42af69219ab4ccb6c27ef",
-  "providers": {
-    "minimax": {
-      "v2/sqlite/runtime-state.sqlite#corpus-session-1": "8e0f781c3c243b046c44afaae360505418a94751102a657ddb467857c2d82b4e"
-    }
-  }
-}

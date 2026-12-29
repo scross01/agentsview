@@ -435,3 +435,43 @@ func TestSyncAllMiniMaxMissingStorePreservesArchive(t *testing.T) {
 	require.Len(t, messages, 2)
 	assert.Equal(t, "Inspect the auth flow.", messages[0].Content)
 }
+
+func TestSyncMiniMaxPreservesCompactedMessages(t *testing.T) {
+	t.Parallel()
+	root, _, store := writeSyncMiniMaxDB(t)
+	archive := openTestDB(t)
+	engine := newMiniMaxSyncEngine(t, archive, root)
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+
+	_, err := store.DB.ExecContext(t.Context(), "DELETE FROM local_runtime_message_rows WHERE id = 2")
+	require.NoError(t, err)
+	store.InsertMessage(3, "sess-001", "assistant", "turn-1", 1_700_000_030_000, `{"kind":"compaction"}`, "api")
+	store.InsertMessage(4, "sess-001", "user", "turn-2", 1_700_000_040_000, `{"msg_content":"Continue."}`, "api")
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+
+	// Force another parse of the same boundary with a changed tail.
+	_, err = store.DB.ExecContext(t.Context(), `UPDATE local_runtime_message_rows SET data_json='{"msg_content":"Continue now."}' WHERE id=4`)
+	require.NoError(t, err)
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{})
+
+	const id = "minimax:sess-001"
+	messages, err := archive.GetMessages(t.Context(), id, 0, 100, true)
+	require.NoError(t, err)
+	require.Len(t, messages, 4)
+	assert.Equal(t, "Inspect the auth flow.", messages[0].Content)
+	require.Len(t, messages[1].ToolCalls, 1)
+	assert.Equal(t, "package auth", messages[1].ToolCalls[0].ResultContent)
+	assert.True(t, messages[2].IsCompactBoundary)
+	assert.Equal(t, "Continue now.", messages[3].Content)
+	session, err := archive.GetSession(t.Context(), id)
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	assert.Equal(t, 4, session.MessageCount)
+	assert.Equal(t, 2, session.UserMessageCount)
+	events, err := archive.GetUsageEvents(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	assert.Equal(t, 100, events[0].InputTokens)
+	assert.Equal(t, 20, events[0].OutputTokens)
+}

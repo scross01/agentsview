@@ -363,7 +363,7 @@ func (w *Writer) WriteBatchBulkWithOutcomeContext(
 		if len(pw.Msgs) == 0 && (agent == parser.AgentRooCode || agent == parser.AgentKiloLegacy || agent == parser.AgentCline) {
 			return true
 		}
-		if agent == parser.AgentForge || agent == parser.AgentDeepSeekTUI {
+		if agent == parser.AgentForge || agent == parser.AgentDeepSeekTUI || agent == parser.AgentMiniMax {
 			return hasCompactBoundary(pw.Msgs)
 		}
 		return agent == parser.AgentGrok &&

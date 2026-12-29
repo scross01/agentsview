@@ -1103,8 +1103,9 @@ file.
 MiniMax Code import limits:
 
 - Only the SQLite projection is imported. The producer's own JSONL transcript
-    tree beside the store is not read, so history that survives only there is
-    not recovered.
+    tree beside the store is not read. AgentsView keeps messages it archived
+    before a compaction. It cannot recover messages already missing from
+    SQLite on first import.
 - Sessions are not attributed to the desktop app or the `mcode` CLI: the
     store records no discriminator between the two clients.
 - The producer writes a zero cost for every ledger row, so a recorded cost

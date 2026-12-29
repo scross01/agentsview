@@ -391,6 +391,7 @@ func buildMiniMaxMessages(
 	for _, row := range rows {
 		message, ok := buildMiniMaxMessage(ctx, row, len(messages), models)
 		if ok {
+			message.SourceUUID = row.msgID
 			messages = append(messages, message)
 		}
 	}
