@@ -1,4 +1,4 @@
-package sync_test
+package sync
 
 import (
 	"os"
@@ -8,12 +8,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go.kenn.io/agentsview/internal/db"
-	"go.kenn.io/agentsview/internal/dbtest"
+	"go.kenn.io/agentsview/internal/archivedb"
+	"go.kenn.io/agentsview/internal/db/usagedb"
 	"go.kenn.io/agentsview/internal/money"
 	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/parsertest/minimaxfixture"
-	"go.kenn.io/agentsview/internal/sync"
+	"go.kenn.io/agentsview/internal/sync/syncfixture"
 	"go.kenn.io/agentsview/internal/usagefacts"
 )
 
@@ -48,10 +48,10 @@ func writeSyncMiniMaxDB(t *testing.T) (string, string, *minimaxfixture.Store) {
 }
 
 func newMiniMaxSyncEngine(
-	t *testing.T, database *db.DB, dataRoot string,
-) *sync.Engine {
+	t *testing.T, database *archivedb.DB, dataRoot string,
+) *Engine {
 	t.Helper()
-	engine := sync.NewEngine(t.Context(), database, sync.EngineConfig{
+	engine := NewEngine(t.Context(), database, EngineConfig{
 		AgentDirs: map[parser.AgentType][]string{
 			parser.AgentMiniMax: {dataRoot},
 		},
@@ -62,8 +62,8 @@ func newMiniMaxSyncEngine(
 }
 
 func planMiniMaxChangedPath(
-	t *testing.T, engine *sync.Engine, dbPath string,
-) sync.ChangedPathPlan {
+	t *testing.T, engine *Engine, dbPath string,
+) ChangedPathPlan {
 	t.Helper()
 	plan, err := engine.PlanChangedPathsContext(t.Context(), []string{dbPath})
 	require.NoError(t, err)
@@ -71,7 +71,7 @@ func planMiniMaxChangedPath(
 }
 
 func syncMiniMaxPlan(
-	t *testing.T, engine *sync.Engine, plan sync.ChangedPathPlan,
+	t *testing.T, engine *Engine, plan ChangedPathPlan,
 ) {
 	t.Helper()
 	_, err := engine.SyncChangedPathPlanContext(t.Context(), plan, nil)
@@ -81,10 +81,10 @@ func syncMiniMaxPlan(
 func TestSyncMiniMaxTranscriptAndUsage(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, _ := writeSyncMiniMaxDB(t)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
 
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	session, err := database.GetSession(t.Context(), "minimax:sess-001")
 	require.NoError(t, err)
@@ -119,7 +119,7 @@ func TestSyncMiniMaxTranscriptAndUsage(t *testing.T) {
 	assert.Nil(t, usage[0].Cost,
 		"a zero producer cost is unreported, not a price")
 
-	daily, err := database.GetDailyUsage(t.Context(), db.UsageFilter{
+	daily, err := database.GetDailyUsage(t.Context(), usagedb.UsageFilter{
 		From: "2023-11-14", To: "2023-11-14", Agent: "minimax", Timezone: "UTC",
 	})
 	require.NoError(t, err)
@@ -131,11 +131,11 @@ func TestSyncMiniMaxTranscriptAndUsage(t *testing.T) {
 func TestSyncMiniMaxRepeatedSyncKeepsCountsStable(t *testing.T) {
 	t.Parallel()
 	dataRoot, _, _ := writeSyncMiniMaxDB(t)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
 
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
-	runSyncAndAssert(t, engine, sync.SyncStats{})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{})
 
 	messages, err := database.GetMessages(t.Context(), "minimax:sess-001", 0, 100, true)
 	require.NoError(t, err)
@@ -148,17 +148,17 @@ func TestSyncMiniMaxRepeatedSyncKeepsCountsStable(t *testing.T) {
 func TestSyncMiniMaxMetadataOnlyUpdateRewritesTheSession(t *testing.T) {
 	t.Parallel()
 	dataRoot, _, sourceDB := writeSyncMiniMaxDB(t)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
 
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	// The producer rewrites the title without touching the row timestamps, so
 	// only the content fingerprint can notice the change.
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_sessions SET title = 'Renamed review' WHERE session_id = 'sess-001'`)
 	require.NoError(t, err)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	storedName, found, err := database.GetSessionName(
 		t.Context(), "minimax:sess-001",
@@ -171,14 +171,14 @@ func TestSyncMiniMaxMetadataOnlyUpdateRewritesTheSession(t *testing.T) {
 func TestSyncMiniMaxUsageOnlyUpdateAddsOneEvent(t *testing.T) {
 	t.Parallel()
 	dataRoot, _, sourceDB := writeSyncMiniMaxDB(t)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
 
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	sourceDB.InsertUsage(2, "sess-001", "turn-2",
 		"minimax/MiniMax-M3.1-Flash", 1_700_000_040_000, 40, 8, 12)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	usage, err := database.GetUsageEvents(t.Context(), "minimax:sess-001")
 	require.NoError(t, err)
@@ -196,9 +196,9 @@ func TestProcessFileMiniMaxChangedStoreUsesOneVirtualSource(t *testing.T) {
 		1_700_000_000_000, 1_700_000_060_000, `{"effectiveModel":"minimax/MiniMax-M3.1-Flash"}`)
 	sourceDB.InsertMessage(3, "sess-002", "user", "turn-9",
 		1_700_000_030_000, `{"msg_type":1,"msg_content":"Untouched."}`, "api")
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 2, Synced: 2})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
 	sourceDB.InsertMessage(4, "sess-001", "assistant", "turn-1",
 		1_700_000_050_000, `{"msg_type":1,"msg_content":"Changed."}`, "api")
@@ -231,9 +231,9 @@ func TestProcessFileMiniMaxInPlaceEditClassifiesOnlyEditedSession(t *testing.T) 
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 2, Synced: 2})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
 	// A completed tool call rewrites the message row in place. No row ID
 	// changes and no row is added, so bounded cursors see no new row.
@@ -268,8 +268,8 @@ func TestProcessFileMiniMaxInsertAndInPlaceEditClassifiesBothSessions(t *testing
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
-	engine := newMiniMaxSyncEngine(t, dbtest.OpenTestDB(t), dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 2, Synced: 2})
+	engine := newMiniMaxSyncEngine(t, openTestDB(t), dataRoot)
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
 	// One watcher event carries a new row in sess-002 and an in-place edit in
 	// sess-001. Both sessions must be classified; the new row alone must not
@@ -291,9 +291,9 @@ func TestProcessFileMiniMaxTitleEditClassifiesOnlyEditedSession(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 2, Synced: 2})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_sessions SET title = 'Renamed review' WHERE session_id = 'sess-001'`)
@@ -315,9 +315,9 @@ func TestProcessFileMiniMaxCostEditClassifiesOnlyEditedSession(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 2, Synced: 2})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_token_usage SET cost_usd = 0.25 WHERE id = 1`)
@@ -343,9 +343,9 @@ func TestSyncMiniMaxRecordedCostIsStored(t *testing.T) {
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_token_usage SET cost_usd = 0.0125 WHERE id = 1`)
 	require.NoError(t, err)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	usage, err := database.GetUsageEvents(t.Context(), "minimax:sess-001")
 	require.NoError(t, err)
@@ -360,9 +360,9 @@ func TestSyncMiniMaxRecordedCostIsStored(t *testing.T) {
 func TestSyncMiniMaxRemovedSessionIsArchivedNotDeleted(t *testing.T) {
 	t.Parallel()
 	dataRoot, _, sourceDB := writeSyncMiniMaxDB(t)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	_, err := sourceDB.DB.ExecContext(t.Context(), `
 		DELETE FROM local_runtime_token_usage WHERE session_id = 'sess-001';
@@ -379,7 +379,7 @@ func TestSyncMiniMaxRemovedSessionIsArchivedNotDeleted(t *testing.T) {
 	require.NotNil(t, active)
 	archived, err := database.GetSessionFull(t.Context(), "minimax:sess-001")
 	require.NoError(t, err)
-	assertSourceMissingState(t, archived)
+	syncfixture.AssertSourceMissingState(t, archived)
 	messages, err := database.GetMessages(t.Context(), "minimax:sess-001", 0, 100, true)
 	require.NoError(t, err)
 	assert.Len(t, messages, 2,
@@ -389,13 +389,13 @@ func TestSyncMiniMaxRemovedSessionIsArchivedNotDeleted(t *testing.T) {
 func TestSyncAllMiniMaxMissingStorePreservesArchive(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
-	database := dbtest.OpenTestDB(t)
+	database := openTestDB(t)
 	engine := newMiniMaxSyncEngine(t, database, dataRoot)
-	runSyncAndAssert(t, engine, sync.SyncStats{TotalSessions: 1, Synced: 1})
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
 
 	require.NoError(t, sourceDB.DB.Close())
 	require.NoError(t, os.Remove(dbPath))
-	runSyncAndAssert(t, engine, sync.SyncStats{})
+	runSyncAndAssert(t, engine, SyncStats{})
 	require.NoError(t, engine.ReconcileProviderRoots(
 		t.Context(), parser.AgentMiniMax, []string{dataRoot},
 	))
