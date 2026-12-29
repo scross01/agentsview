@@ -72,17 +72,18 @@ func TestCompactedArchiveKeepsEveryTextAndToken(t *testing.T) {
 					case n < 7: // A compaction.
 						summaries++
 						text := fmt.Sprintf("summary %d", summaries)
-						if tc.agent == parser.AgentMiniMax {
+						switch tc.agent {
+						case parser.AgentMiniMax:
 							marker := compactionSummary("", 0)
 							marker.SourceUUID = text
 							marker.Timestamp = time.Unix(int64(step*2), 0).UTC().Format(time.RFC3339)
 							source = append(source[random.IntN(len(source)+1):], marker)
-						} else if tc.agent == parser.AgentForge {
+						case parser.AgentForge:
 							if random.IntN(6) == 0 {
 								text = "summary 1"
 							}
 							source = compactForge(random, source, text)
-						} else {
+						default:
 							source = compactCodeWhale(random, source, text)
 						}
 					default: // A sync, read twice.
