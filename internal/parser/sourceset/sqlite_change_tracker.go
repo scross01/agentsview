@@ -39,18 +39,12 @@ type sqliteDiscoveryWatermark struct {
 }
 
 // SqliteChangeTracker retains only table tails per database. Inserts are
-// delivered on watcher events, and a configured InPlaceChanges callback also
-// reports edits; deletions remain reconciliation's job. The factory owns it so
-// short-lived provider instances share the same cursors.
+// delivered on watcher events; edits and deletions remain reconciliation's job.
+// The factory owns it so short-lived provider instances share the same cursors.
 type SqliteChangeTracker struct {
 	Agent  parser.AgentType
 	Open   func(context.Context, string, bool) (*sql.DB, error)
 	Schema func(context.Context, *sql.DB) (int, []SqliteCursorTable, error)
-	// InPlaceChanges returns sessions whose stored content changed without a
-	// new cursor row. It runs on every warm event, because a new row in one
-	// session must not hide an in-place edit in another. Nil keeps insert-only
-	// cursor behavior.
-	InPlaceChanges func(context.Context, string, bool) ([]string, error)
 
 	mu      sync.Mutex
 	entries map[string]*sqliteTrackedDatabaseEntry
@@ -138,17 +132,6 @@ func (t *SqliteChangeTracker) changedSessionIDs(
 		}
 		if err := t.listChangedSessionIDs(ctx, db, table, previous.id, seen); err != nil {
 			return nil, false, sqliteTrackedDatabase{}, err
-		}
-	}
-	if t.InPlaceChanges != nil {
-		edited, err := t.InPlaceChanges(ctx, dbPath, stableSnapshot)
-		if err != nil {
-			return nil, false, sqliteTrackedDatabase{}, err
-		}
-		for _, id := range edited {
-			if id = strings.TrimSpace(id); id != "" {
-				seen[id] = struct{}{}
-			}
 		}
 	}
 	entry.state, entry.known = current, true

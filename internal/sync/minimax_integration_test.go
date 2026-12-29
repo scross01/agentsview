@@ -227,7 +227,7 @@ func seedMiniMaxUntouchedSession(t *testing.T, sourceDB *minimaxfixture.Store) {
 		1_700_000_030_000, `{"msg_type":1,"msg_content":"Untouched."}`, "api")
 }
 
-func TestProcessFileMiniMaxInPlaceEditClassifiesOnlyEditedSession(t *testing.T) {
+func TestSyncMiniMaxInPlaceEditIsReconciledByFullSync(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
@@ -236,7 +236,8 @@ func TestProcessFileMiniMaxInPlaceEditClassifiesOnlyEditedSession(t *testing.T) 
 	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
 	// A completed tool call rewrites the message row in place. No row ID
-	// changes and no row is added, so bounded cursors see no new row.
+	// changes and no row is added, so the bounded watcher cursor sees nothing
+	// and the edit waits for the periodic full sync.
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_message_rows SET data_json = ? WHERE id = 2`,
 		minimaxfixture.MessageJSON(map[string]any{
@@ -252,28 +253,34 @@ func TestProcessFileMiniMaxInPlaceEditClassifiesOnlyEditedSession(t *testing.T) 
 		}))
 	require.NoError(t, err)
 
-	plan := planMiniMaxChangedPath(t, engine, dbPath)
-	require.Len(t, plan.Files, 1, "only the edited session is fingerprinted")
-	assert.Equal(t, dbPath+"#sess-001", plan.Files[0].Path)
-	syncMiniMaxPlan(t, engine, plan)
-
+	require.NoError(t, engine.SyncPathsContext(t.Context(), []string{dbPath}))
 	messages, err := database.GetMessages(t.Context(), "minimax:sess-001", 0, 100, true)
 	require.NoError(t, err)
 	require.Len(t, messages, 2)
 	require.Len(t, messages[1].ToolCalls, 1)
-	assert.Equal(t, "package auth updated", messages[1].ToolCalls[0].ResultContent)
+	assert.Equal(t, "package auth", messages[1].ToolCalls[0].ResultContent,
+		"the bounded changed-path pass defers an edit it cannot see")
+
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+	messages, err = database.GetMessages(t.Context(), "minimax:sess-001", 0, 100, true)
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+	require.Len(t, messages[1].ToolCalls, 1)
+	assert.Equal(t, "package auth updated", messages[1].ToolCalls[0].ResultContent,
+		"the periodic full sync reconciles edits the watcher deferred")
 }
 
-func TestProcessFileMiniMaxInsertAndInPlaceEditClassifiesBothSessions(t *testing.T) {
+func TestProcessFileMiniMaxInsertClassifiesOnlyInsertedSession(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
-	engine := newMiniMaxSyncEngine(t, openTestDB(t), dataRoot)
+	database := openTestDB(t)
+	engine := newMiniMaxSyncEngine(t, database, dataRoot)
 	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 2, Synced: 2})
 
-	// One watcher event carries a new row in sess-002 and an in-place edit in
-	// sess-001. Both sessions must be classified; the new row alone must not
-	// hide the edit.
+	// One watcher event carries a new row in sess-002 and an in-place title
+	// edit in sess-001. The bounded cursor classifies only the session with
+	// the new row; the in-place edit waits for the periodic full sync.
 	sourceDB.InsertMessage(4, "sess-002", "assistant", "turn-9",
 		1_700_000_070_000, `{"msg_type":1,"msg_content":"New reply."}`, "api")
 	_, err := sourceDB.DB.ExecContext(t.Context(),
@@ -281,13 +288,28 @@ func TestProcessFileMiniMaxInsertAndInPlaceEditClassifiesBothSessions(t *testing
 	require.NoError(t, err)
 
 	plan := planMiniMaxChangedPath(t, engine, dbPath)
-	require.Len(t, plan.Files, 2, "the new row and the in-place edit name both sessions")
-	paths := []string{plan.Files[0].Path, plan.Files[1].Path}
-	assert.Contains(t, paths, dbPath+"#sess-001")
-	assert.Contains(t, paths, dbPath+"#sess-002")
+	require.Len(t, plan.Files, 1, "only the session with the new row is classified")
+	assert.Equal(t, dbPath+"#sess-002", plan.Files[0].Path)
+	syncMiniMaxPlan(t, engine, plan)
+
+	messages, err := database.GetMessages(t.Context(), "minimax:sess-002", 0, 100, true)
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+	assert.Equal(t, "New reply.", messages[1].Content)
+	storedName, found, err := database.GetSessionName(t.Context(), "minimax:sess-001")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "Auth review", storedName,
+		"the in-place edit stays deferred until the full sync")
+
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+	storedName, found, err = database.GetSessionName(t.Context(), "minimax:sess-001")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "Renamed review", storedName)
 }
 
-func TestProcessFileMiniMaxTitleEditClassifiesOnlyEditedSession(t *testing.T) {
+func TestSyncMiniMaxTitleEditIsReconciledByFullSync(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
@@ -298,20 +320,22 @@ func TestProcessFileMiniMaxTitleEditClassifiesOnlyEditedSession(t *testing.T) {
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_sessions SET title = 'Renamed review' WHERE session_id = 'sess-001'`)
 	require.NoError(t, err)
-	plan := planMiniMaxChangedPath(t, engine, dbPath)
-	require.Len(t, plan.Files, 1, "an in-place title edit names only the edited session")
-	assert.Equal(t, dbPath+"#sess-001", plan.Files[0].Path)
-	syncMiniMaxPlan(t, engine, plan)
-
-	storedName, found, err := database.GetSessionName(
-		t.Context(), "minimax:sess-001",
-	)
+	require.NoError(t, engine.SyncPathsContext(t.Context(), []string{dbPath}))
+	storedName, found, err := database.GetSessionName(t.Context(), "minimax:sess-001")
 	require.NoError(t, err)
 	require.True(t, found)
-	assert.Equal(t, "Renamed review", storedName)
+	assert.Equal(t, "Auth review", storedName,
+		"the bounded watcher pass defers a title edit")
+
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+	storedName, found, err = database.GetSessionName(t.Context(), "minimax:sess-001")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "Renamed review", storedName,
+		"the periodic full sync reconciles the deferred title edit")
 }
 
-func TestProcessFileMiniMaxCostEditClassifiesOnlyEditedSession(t *testing.T) {
+func TestSyncMiniMaxCostEditIsReconciledByFullSync(t *testing.T) {
 	t.Parallel()
 	dataRoot, dbPath, sourceDB := writeSyncMiniMaxDB(t)
 	seedMiniMaxUntouchedSession(t, sourceDB)
@@ -322,12 +346,14 @@ func TestProcessFileMiniMaxCostEditClassifiesOnlyEditedSession(t *testing.T) {
 	_, err := sourceDB.DB.ExecContext(t.Context(),
 		`UPDATE local_runtime_token_usage SET cost_usd = 0.25 WHERE id = 1`)
 	require.NoError(t, err)
-	plan := planMiniMaxChangedPath(t, engine, dbPath)
-	require.Len(t, plan.Files, 1, "an in-place cost edit names only the edited session")
-	assert.Equal(t, dbPath+"#sess-001", plan.Files[0].Path)
-	syncMiniMaxPlan(t, engine, plan)
-
+	require.NoError(t, engine.SyncPathsContext(t.Context(), []string{dbPath}))
 	usage, err := database.GetUsageEvents(t.Context(), "minimax:sess-001")
+	require.NoError(t, err)
+	require.Len(t, usage, 1)
+	assert.Nil(t, usage[0].Cost, "the bounded watcher pass defers a cost edit")
+
+	runSyncAndAssert(t, engine, SyncStats{TotalSessions: 1, Synced: 1})
+	usage, err = database.GetUsageEvents(t.Context(), "minimax:sess-001")
 	require.NoError(t, err)
 	require.Len(t, usage, 1)
 	expected, err := money.FromFloatDollars(0.25)

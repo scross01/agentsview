@@ -380,6 +380,24 @@ func TestMiniMaxProviderResolvesTurnModel(t *testing.T) {
 		"the telemetry model is compared after canonicalization, so the qualified form is kept")
 }
 
+func TestMiniMaxProviderUsageRowsKeepRecordedModelWithEmptyTurnID(t *testing.T) {
+	t.Parallel()
+	dbPath, fixture := minimaxfixture.New(t, t.TempDir())
+	fixture.InsertSession("sess-013", "Models", "", true, "", 1_700_000_000_000, 1_700_000_010_000,
+		`{"effectiveModel":"minimax/MiniMax-M3.1-Flash"}`)
+	fixture.InsertUsage(1, "sess-013", "", "MiniMax-M3.1-Flash",
+		1_700_000_002_000, 100, 10, 0)
+	fixture.InsertUsage(2, "sess-013", "", "MiniMax-M2",
+		1_700_000_004_000, 200, 20, 0)
+	fixture.Close()
+
+	result := miniMaxParse(t, dbPath, "sess-013")
+	require.Len(t, result.UsageEvents, 2)
+	assert.Equal(t, "MiniMax-M3.1-Flash", result.UsageEvents[0].Model)
+	assert.Equal(t, "MiniMax-M2", result.UsageEvents[1].Model,
+		"rows without a turn ID must keep their own recorded model")
+}
+
 func TestMiniMaxProviderKeepsUnknownModelRows(t *testing.T) {
 	t.Parallel()
 	dbPath, fixture := minimaxfixture.New(t, t.TempDir())
@@ -534,6 +552,47 @@ func TestMiniMaxProviderLeavesAmbiguousTurnModelUnset(t *testing.T) {
 	require.Len(t, result.UsageEvents, 1)
 	assert.Empty(t, result.UsageEvents[0].Model,
 		"an ambiguous turn leaves the usage model unset")
+}
+
+func TestMiniMaxProviderParseHashMatchesParsedSnapshot(t *testing.T) {
+	t.Parallel()
+	dbPath, fixture := minimaxfixture.New(t, t.TempDir())
+	fixture.InsertSession("sess-017", "Hash", "", true, "", 1_700_000_000_000, 1_700_000_010_000, "{}")
+	fixture.InsertMessage(1, "sess-017", "user", "turn-1", 1_700_000_001_000,
+		minimaxfixture.MessageJSON(map[string]any{"msg_type": 1, "msg_content": "First."}), "api")
+	fixture.Close()
+
+	provider, sources := miniMaxSingleSource(t, dbPath)
+	ctx := t.Context()
+	before, err := provider.Fingerprint(ctx, sources[0])
+	require.NoError(t, err)
+	require.NotEmpty(t, before.Hash)
+
+	// The producer writes new content after the fingerprint was read, and the
+	// parse sees that newer content with the stale request fingerprint.
+	updated, err := sql.Open("sqlite3", dbPath)
+	require.NoError(t, err)
+	_, err = updated.ExecContext(ctx,
+		`UPDATE local_runtime_message_rows SET data_json = ? WHERE id = 1`,
+		minimaxfixture.MessageJSON(map[string]any{"msg_type": 1, "msg_content": "Second."}))
+	require.NoError(t, err)
+	require.NoError(t, updated.Close())
+
+	outcome, err := provider.Parse(ctx, parser.ParseRequest{
+		Source: sources[0], Fingerprint: before, Machine: "testbox",
+	})
+	require.NoError(t, err)
+	require.Len(t, outcome.Results, 1)
+	parsed := outcome.Results[0].Result
+	require.Len(t, parsed.Messages, 1)
+	assert.Equal(t, "Second.", parsed.Messages[0].Content)
+
+	after, err := provider.Fingerprint(ctx, sources[0])
+	require.NoError(t, err)
+	assert.Equal(t, after.Hash, parsed.Session.File.Hash,
+		"the parse result carries the hash of the rows it parsed")
+	assert.NotEqual(t, before.Hash, parsed.Session.File.Hash,
+		"the earlier request fingerprint must not replace the parsed hash")
 }
 
 func TestMiniMaxProviderFingerprintChangesOnLedgerOnlyUpdate(t *testing.T) {

@@ -8765,27 +8765,31 @@ schemas keep their existing ordering behavior.
   `internal/parser/minimax/provider.go` holds the factory, store verification,
   discovery, cursor schema, and fingerprint. The provider reads each
   per-session content fingerprint in one store transaction and uses bounded
-  SQLite row cursors for watcher events. On every warm watcher event it hashes
-  every session in one store pass and passes only the sessions whose content
-  changed to the fingerprint gate, so in-place edits such as a completed tool
-  result, a title change, or a late cost are found without listing every
-  archived session; new cursor rows report inserted rows, and periodic full
-  reconciliation covers row deletes. Discovery, metadata, parse, and
-  fingerprint all report the session row's own `created_at_ms` and
-  `updated_at_ms` mtime; message and ledger rows stay in the content hash. The
-  store's `v2/sqlite` suffix belongs to the producer, so a configured data
-  root, a `v2/sqlite` directory, and the database file itself all resolve to
-  the same store. Sessions the producer hides or archives are still imported:
-  both flags are producer display state, and the transcript rows behind them
-  are real work. The default workspace the producer generates is not a user
-  project, so only a non-default `workspace_dir` yields a project name. The
-  producer's data root holds credential and profile files beside the
-  transcripts; `RemoteSyncExcluded` keeps those roots out of remote sync
-  artifacts. The provider classifies MiniMax's own tool names itself instead
-  of adding them to the shared taxonomy table, because `ExitPlanMode` and
-  `tool_search` are also Claude Code and Codex tools, and mapping them for
-  MiniMax would reclassify those agents' calls. The store's timestamps are
-  decoded as epoch milliseconds, the only unit the producer writes.
+  SQLite row cursors for watcher events. Warm watcher events report newly
+  inserted rows only; in-place edits such as a completed tool result, a title
+  change, or a late cost are left to the periodic full sync, whose fingerprint
+  gate hashes each session's rows, and reconciliation covers row deletes. The
+  parser hashes the exact rows on its parse read transaction and stores that
+  hash on the parsed session, so a producer change between fingerprinting and
+  parsing cannot bind newer content to an older fingerprint. Each ledger row
+  keeps its own recorded model; the model resolver fills only a row whose
+  model is absent, and rows without a turn ID never share a resolver entry.
+  Discovery, metadata, parse, and fingerprint all report the session row's own
+  `created_at_ms` and `updated_at_ms` mtime; message and ledger rows stay in
+  the content hash. The store's `v2/sqlite` suffix belongs to the producer, so
+  a configured data root, a `v2/sqlite` directory, and the database file
+  itself all resolve to the same store. Sessions the producer hides or archives
+  are still imported: both flags are producer display state, and the
+  transcript rows behind them are real work. The default workspace the
+  producer generates is not a user project, so only a non-default
+  `workspace_dir` yields a project name. The producer's data root holds
+  credential and profile files beside the transcripts; `RemoteSyncExcluded`
+  keeps those roots out of remote sync artifacts. The provider classifies
+  MiniMax's own tool names itself instead of adding them to the shared
+  taxonomy table, because `ExitPlanMode` and `tool_search` are also Claude
+  Code and Codex tools, and mapping them for MiniMax would reclassify those
+  agents' calls. The store's timestamps are decoded as epoch milliseconds, the
+  only unit the producer writes.
 
 [evener-source-1]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/transcript/transcript.go
 [evener-source-2]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/schema/turn.go

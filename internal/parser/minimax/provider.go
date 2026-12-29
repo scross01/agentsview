@@ -9,17 +9,14 @@ import (
 	"fmt"
 	"hash"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/parser/sourceset"
 )
 
 func NewProviderFactory(def parser.AgentDef) parser.ProviderFactory {
-	cache := &miniMaxFingerprintCache{}
 	tracker := &sourceset.SqliteChangeTracker{
 		Agent: parser.AgentMiniMax,
 		Open: func(ctx context.Context, dbPath string, stableSnapshot bool) (*sql.DB, error) {
@@ -27,19 +24,53 @@ func NewProviderFactory(def parser.AgentDef) parser.ProviderFactory {
 		},
 		Schema: minimaxCursorSchema,
 	}
-	tracker.InPlaceChanges = cache.changedSessionIDs
-	return sourceset.DBBackedProviderFactory{
-		Def: def,
-		Spec: func(stableSnapshot bool) sourceset.DBBackedProviderSpec {
-			return minimaxProviderSpec(stableSnapshot, cache)
+	return miniMaxProviderFactory{
+		inner: sourceset.DBBackedProviderFactory{
+			Def: def,
+			Spec: func(stableSnapshot bool) sourceset.DBBackedProviderSpec {
+				return minimaxProviderSpec(stableSnapshot)
+			},
+			NormalizeRoots: normalizeMiniMaxRoots,
+			Tracker:        tracker,
 		},
-		NormalizeRoots: normalizeMiniMaxRoots,
-		Tracker:        tracker,
 	}
 }
 
+type miniMaxProviderFactory struct {
+	inner sourceset.DBBackedProviderFactory
+}
+
+func (f miniMaxProviderFactory) Definition() parser.AgentDef {
+	return f.inner.Definition()
+}
+
+func (f miniMaxProviderFactory) Capabilities() parser.Capabilities {
+	return f.inner.Capabilities()
+}
+
+func (f miniMaxProviderFactory) NewProvider(cfg parser.ProviderConfig) parser.Provider {
+	return &miniMaxProvider{
+		DBBackedProvider: f.inner.NewProvider(cfg).(*sourceset.DBBackedProvider),
+	}
+}
+
+// miniMaxProvider keeps the content hash computed from the rows Parse read.
+type miniMaxProvider struct {
+	*sourceset.DBBackedProvider
+}
+
+func (p *miniMaxProvider) Parse(
+	ctx context.Context, req parser.ParseRequest,
+) (parser.ParseOutcome, error) {
+	// MiniMax hashes the exact rows on the parse snapshot into the parsed
+	// session. Clearing the request hash stops the shared provider from
+	// replacing it with an earlier snapshot's fingerprint.
+	req.Fingerprint.Hash = ""
+	return p.DBBackedProvider.Parse(ctx, req)
+}
+
 func minimaxProviderSpec(
-	stableSnapshot bool, cache *miniMaxFingerprintCache,
+	stableSnapshot bool,
 ) sourceset.DBBackedProviderSpec {
 	return sourceset.DBBackedProviderSpec{
 		Agent:  parser.AgentMiniMax,
@@ -69,7 +100,7 @@ func minimaxProviderSpec(
 		FingerprintHash: func(
 			ctx context.Context, dbPath, sessionID string,
 		) (string, bool, error) {
-			return miniMaxFingerprintHash(ctx, dbPath, sessionID, stableSnapshot, cache)
+			return miniMaxFingerprintHash(ctx, dbPath, sessionID, stableSnapshot)
 		},
 		Caps: miniMaxCapabilities(),
 	}
@@ -415,17 +446,15 @@ func miniMaxSessionTx(
 	return tx, row, true, nil
 }
 
-// miniMaxSessionFingerprint hashes the session metadata and the ordered
+// miniMaxFingerprintHash hashes the session metadata and the ordered
 // message and ledger rows the parser reads in one store transaction. A
 // result, metadata, or ledger update therefore invalidates the hash even
 // when the mtime and the row counts stay equal, and one call opens and
-// verifies the store once. Each computed hash also refreshes the shared
-// cache so the next in-place watcher event has a baseline to compare.
+// verifies the store once.
 func miniMaxFingerprintHash(
 	ctx context.Context,
 	dbPath, sessionID string,
 	stableSnapshot bool,
-	cache *miniMaxFingerprintCache,
 ) (string, bool, error) {
 	if !parser.IsRegularFile(dbPath) {
 		return "", false, nil
@@ -454,9 +483,6 @@ func miniMaxFingerprintHash(
 	contentHash := miniMaxSessionContentHash(row, messageRows, usageRows)
 	if err := tx.Commit(); err != nil {
 		return "", false, fmt.Errorf("committing minimax read transaction: %w", err)
-	}
-	if cache != nil {
-		cache.remember(dbPath, row.sessionID, contentHash)
 	}
 	return contentHash, true, nil
 }
@@ -527,149 +553,4 @@ func miniMaxCostString(cost sql.NullFloat64) string {
 		return ""
 	}
 	return strconv.FormatFloat(cost.Float64, 'g', -1, 64)
-}
-
-// miniMaxFingerprintCache keeps the last content hash of every session in
-// each store. Every warm watcher event compares every session's current hash
-// against this map and names only the sessions whose content changed, so an
-// in-place edit reaches the fingerprint gate without listing every archived
-// session.
-type miniMaxFingerprintCache struct {
-	mu     sync.Mutex
-	hashes map[string]map[string]string
-}
-
-func (c *miniMaxFingerprintCache) remember(dbPath, sessionID, contentHash string) {
-	key := filepath.Clean(dbPath)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.hashes == nil {
-		c.hashes = make(map[string]map[string]string)
-	}
-	sessions := c.hashes[key]
-	if sessions == nil {
-		sessions = make(map[string]string)
-		c.hashes[key] = sessions
-	}
-	sessions[sessionID] = contentHash
-}
-
-// changedSessionIDs hashes every session in one store pass and returns the
-// IDs whose content differs from the last hash recorded for that store. A
-// changed session keeps its previous baseline until FingerprintHash records
-// the new content, so a watcher event whose path is not processed stays
-// reported. A session removed from the store loses its entry; reconciliation
-// handles deletions.
-func (c *miniMaxFingerprintCache) changedSessionIDs(
-	ctx context.Context, dbPath string, stableSnapshot bool,
-) ([]string, error) {
-	if !parser.IsRegularFile(dbPath) {
-		return nil, nil
-	}
-	db, err := miniMaxOpenStore(ctx, dbPath, stableSnapshot)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("beginning minimax read transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	current, err := miniMaxAllSessionHashes(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("committing minimax read transaction: %w", err)
-	}
-	key := filepath.Clean(dbPath)
-	c.mu.Lock()
-	if c.hashes == nil {
-		c.hashes = make(map[string]map[string]string)
-	}
-	previous := c.hashes[key]
-	if previous == nil {
-		previous = make(map[string]string)
-		c.hashes[key] = previous
-	}
-	var changed []string
-	for sessionID, contentHash := range current {
-		if baseline, ok := previous[sessionID]; !ok || baseline != contentHash {
-			changed = append(changed, sessionID)
-		}
-	}
-	for sessionID := range previous {
-		if _, ok := current[sessionID]; !ok {
-			delete(previous, sessionID)
-		}
-	}
-	c.mu.Unlock()
-	sort.Strings(changed)
-	return changed, nil
-}
-
-func miniMaxAllSessionHashes(ctx context.Context, tx *sql.Tx) (map[string]string, error) {
-	sessionRows, err := queryAllMiniMaxRows(
-		ctx, tx, miniMaxSessionSelect+" ORDER BY session_id", "sessions",
-		func(scanner interface{ Scan(...any) error }) (miniMaxSessionRow, error) {
-			return scanMiniMaxSessionRow(scanner)
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-	messageRows, err := queryAllMiniMaxRows(
-		ctx, tx,
-		miniMaxMessageSelect+" ORDER BY session_id, created_at_ms, id", "messages", scanMiniMaxMessageRow,
-	)
-	if err != nil {
-		return nil, err
-	}
-	usageRows, err := queryAllMiniMaxRows(
-		ctx, tx, miniMaxUsageSelect+" ORDER BY session_id, ts, id", "usage", scanMiniMaxUsageRow,
-	)
-	if err != nil {
-		return nil, err
-	}
-	messagesBySession := make(map[string][]miniMaxMessageRow)
-	for _, row := range messageRows {
-		messagesBySession[row.sessionID] = append(messagesBySession[row.sessionID], row)
-	}
-	usageBySession := make(map[string][]miniMaxUsageRow)
-	for _, row := range usageRows {
-		usageBySession[row.sessionID] = append(usageBySession[row.sessionID], row)
-	}
-	hashes := make(map[string]string, len(sessionRows))
-	for _, row := range sessionRows {
-		hashes[row.sessionID] = miniMaxSessionContentHash(
-			row, messagesBySession[row.sessionID], usageBySession[row.sessionID],
-		)
-	}
-	return hashes, nil
-}
-
-func queryAllMiniMaxRows[T any](
-	ctx context.Context,
-	tx *sql.Tx,
-	query, label string,
-	scan func(interface{ Scan(...any) error }) (T, error),
-) ([]T, error) {
-	rows, err := tx.QueryContext(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("listing minimax %s: %w", label, err)
-	}
-	defer rows.Close()
-	var parsed []T
-	for rows.Next() {
-		row, err := scan(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning minimax %s row: %w", label, err)
-		}
-		parsed = append(parsed, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return parsed, nil
 }

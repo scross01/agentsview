@@ -289,6 +289,10 @@ func buildMiniMaxParseResult(
 		File: parser.FileInfo{
 			Path:  parser.VirtualSourcePath(dbPath, row.sessionID),
 			Mtime: miniMaxSessionMtime(row),
+			// Hash the rows on the same snapshot the transcript was built
+			// from, so a producer change between fingerprinting and parsing
+			// cannot bind this content to an older fingerprint.
+			Hash: miniMaxSessionContentHash(row, messageRows, usageRows),
 		},
 	}
 	if parentID := strings.TrimSpace(row.parentSessionID); parentID != "" {
@@ -592,8 +596,14 @@ func buildMiniMaxUsageEvents(
 ) []parser.ParsedUsageEvent {
 	events := make([]parser.ParsedUsageEvent, 0, len(rows))
 	for _, usage := range rows {
+		// Prefer the model the ledger row itself names. The resolver only
+		// fills a row whose own model is absent.
+		model := strings.TrimSpace(usage.model)
+		if model == "" {
+			model = models.modelForTurn(usage.turnID)
+		}
 		events = append(events, miniMaxUsageEvent(
-			usage, row.sessionID, models.modelForTurn(usage.turnID), startedAt, endedAt,
+			usage, row.sessionID, model, startedAt, endedAt,
 		))
 	}
 	return events
@@ -682,8 +692,12 @@ func newMiniMaxModelResolver(
 		if model == "" {
 			continue
 		}
-		if _, ok := resolver.ledgerByTurn[usage.turnID]; !ok {
-			resolver.ledgerByTurn[usage.turnID] = model
+		// Rows without a turn ID share no turn; never key the resolver on the
+		// empty string or two unrelated rows would borrow each other's model.
+		if turnID := strings.TrimSpace(usage.turnID); turnID != "" {
+			if _, ok := resolver.ledgerByTurn[turnID]; !ok {
+				resolver.ledgerByTurn[turnID] = model
+			}
 		}
 		canonical := miniMaxCanonicalModel(model)
 		if canonical == "" {
@@ -713,7 +727,10 @@ func newMiniMaxModelResolver(
 		}
 		turnID := strings.TrimSpace(telemetry.Get("turnId").Str)
 		if turnID == "" {
-			turnID = message.turnID
+			turnID = strings.TrimSpace(message.turnID)
+		}
+		if turnID == "" {
+			continue
 		}
 		existing, ok := resolver.telemetryByTurn[turnID]
 		if !ok {
@@ -731,6 +748,10 @@ func newMiniMaxModelResolver(
 // an unambiguous same-turn telemetry model, then the session's own model when
 // the session shows no mid-session change.
 func (r *miniMaxModelResolver) modelForTurn(turnID string) string {
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" {
+		return r.sessionFallback()
+	}
 	if model := r.ledgerByTurn[turnID]; model != "" {
 		return model
 	}
